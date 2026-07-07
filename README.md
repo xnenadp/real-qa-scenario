@@ -88,7 +88,7 @@ docker compose up -d --build db backend frontend
 docker compose run --rm tests
 ```
 
-The tests service is behind a Compose profile so that `docker compose up` starts only the application; tests run on demand. The HTML report is written to `tests/playwright-report/`.
+The tests service is behind a Compose profile so that `docker compose up` starts only the application; tests run on demand. Results are printed to the terminal, and the detailed HTML report is written to `tests/playwright-report/` — open `tests/playwright-report/index.html` in a browser to inspect every test step and replay traces of failed runs.
 
 ### Stopping everything
 
@@ -109,6 +109,34 @@ BASE_URL=http://localhost:5173 npx playwright test
 ```
 
 (On Windows PowerShell set variables with `$env:DB_HOST="localhost"` / `$env:BASE_URL="http://localhost:5173"` before the command.)
+
+### Watching the tests in a real browser (headed mode)
+
+By default Playwright runs headless. To actually watch the browser type the name, click the button and verify the list — useful for demos — keep the Docker stack running and execute the tests locally in headed mode:
+
+```powershell
+cd tests
+npm install
+npx playwright install chromium
+$env:BASE_URL="http://localhost:5173"
+npx playwright test --headed
+```
+
+A Chromium window opens and performs every test step visibly. Add `--debug` instead of `--headed` to step through the test one action at a time with the Playwright inspector.
+
+## Troubleshooting
+
+**`npm : File C:\Program Files\nodejs\npm.ps1 cannot be loaded because running scripts is disabled on this system`** — Windows PowerShell blocks the `npm`/`npx` launcher scripts under its default execution policy. Allow locally-created scripts once for your user account:
+
+```powershell
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+```
+
+Alternatively, call `npm.cmd` / `npx.cmd` instead of `npm` / `npx` to bypass the PowerShell launchers entirely.
+
+**Frontend answers with `403 Forbidden` inside the Docker network** — Vite only accepts known `Host` headers. The service name is already whitelisted via `allowedHosts: ["frontend"]` in `frontend/vite.config.js`; if you rename the Compose service, update that list to match.
+
+**Tests fail immediately after `docker compose up`** — the stack gates startup order with healthchecks (database → backend → frontend), so give the first start a few extra seconds or re-run `docker compose run --rm tests`; the suite also retries each failed test once on its own.
 
 ## Test scenarios
 
