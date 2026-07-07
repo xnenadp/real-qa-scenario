@@ -1,0 +1,29 @@
+name: e2e tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Start the application stack
+        run: docker compose up -d --build db backend frontend
+
+      - name: Run end-to-end tests
+        run: docker compose run --rm tests
+
+      - name: Upload test report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: tests/playwright-report
+
+      - name: Stop containers
+        if: always()
+        run: docker compose down -v
