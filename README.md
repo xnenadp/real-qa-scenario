@@ -2,6 +2,8 @@
 
 A three-tier user management application with a complete, realistic QA flow: a React frontend, a Node.js REST API, a PostgreSQL database, Playwright end-to-end tests, everything containerized with Docker Compose, and a GitHub Actions pipeline that runs the E2E tests automatically on every push and pull request.
 
+The original assignment brief is included at [`docs/assignment.pdf`](docs/assignment.pdf). For a guided tour through every layer, see [Following the project step by step](#following-the-project-step-by-step).
+
 ## What the QA flow verifies
 
 - The frontend renders and reacts to user input correctly
@@ -137,6 +139,81 @@ Alternatively, call `npm.cmd` / `npx.cmd` instead of `npm` / `npx` to bypass the
 **Frontend answers with `403 Forbidden` inside the Docker network** — Vite only accepts known `Host` headers. The service name is already whitelisted via `allowedHosts: ["frontend"]` in `frontend/vite.config.js`; if you rename the Compose service, update that list to match.
 
 **Tests fail immediately after `docker compose up`** — the stack gates startup order with healthchecks (database → backend → frontend), so give the first start a few extra seconds or re-run `docker compose run --rm tests`; the suite also retries each failed test once on its own.
+
+## Following the project step by step
+
+Each layer can be started and verified on its own, in the same order the system was built. All commands run from the project root; on Windows PowerShell use `curl.exe` instead of `curl`.
+
+### Step 1 — Database (PostgreSQL)
+
+```bash
+docker compose up -d db
+```
+
+Compose reads `.env` and provisions the `usersdb` database with the `app` user. Verify it is accepting connections:
+
+```bash
+docker compose exec db pg_isready -U app -d usersdb
+```
+
+The `users` table does not exist yet — the backend creates it on startup, which is exactly what the next step verifies.
+
+### Step 2 — Backend (Node.js + Express)
+
+```bash
+docker compose up -d --build backend
+```
+
+`backend/server.js` connects to the database using the `DB_*` variables from `.env`, creates the `users` table if missing (retrying while PostgreSQL boots), and exposes the API. Verify each endpoint:
+
+```bash
+curl http://localhost:3000/health
+# {"status":"ok"}
+
+curl -X POST http://localhost:3000/users -H "content-type: application/json" -d '{"name":"Marko"}'
+# {"id":1,"name":"Marko"}
+
+curl http://localhost:3000/users
+# [{"id":1,"name":"Marko"}]
+
+curl -X POST http://localhost:3000/users -H "content-type: application/json" -d '{"name":""}'
+# {"error":"Name is required"}  (HTTP 400 — the negative scenario)
+```
+
+### Step 3 — Frontend (React + Vite)
+
+```bash
+docker compose up -d --build frontend
+```
+
+`frontend/src/App.jsx` keeps the users list and the input value in `useState`, loads existing users on mount with `useEffect`, and sends new ones with `fetch("/api/users")`; the Vite dev server proxies `/api/*` to the backend. Verify by hand: open <http://localhost:5173>, add a name, then reload the page — the name must come back from the database, not from component state.
+
+### Step 4 — End-to-end tests (Playwright)
+
+```bash
+docker compose run --rm tests
+```
+
+`tests/e2e.spec.js` does exactly what a human tester would: open the page, type a name, click the button, and assert the name appears in the list — plus the negative scenario (empty input) and a persistence check across reload. A passing run proves the whole chain: browser → frontend → backend → database.
+
+### Step 5 — CI pipeline (GitHub Actions)
+
+Push any commit (or open a pull request):
+
+```bash
+git commit -am "Some change" && git push
+```
+
+GitHub Actions picks it up automatically, builds the identical containers on a clean runner, and executes the same test suite. The result is visible in the repository's **Actions** tab — green means every layer still works together.
+
+### The complete QA flow
+
+1. A developer implements a feature
+2. The change is pushed / a pull request is opened
+3. The CI pipeline starts automatically
+4. Docker Compose builds the entire system from scratch
+5. Playwright simulates a real user against the running system
+6. The result gates the change: green = safe to merge, red = a report with traces explains what broke
 
 ## Test scenarios
 
